@@ -67,7 +67,8 @@ public static class ShellServiceLayout
         if (Convert.ToHexString(SHA256.HashData(bytes)) != review.ReceiptSha256) throw new IOException("开机方案已改变，请重新检查。");
         using var doc = JsonDocument.Parse(bytes);
         var receipt = doc.RootElement;
-        if (receipt.GetProperty("HostSha256").GetString() != ShellServicePackage.ReviewedHostSha256 ||
+        var host = receipt.GetProperty("HostSha256").GetString();
+        if (host is not (ShellServicePackage.ReviewedHostSha256 or ShellServicePackage.PreviousLayoutHost) ||
             receipt.GetProperty("RuntimeManifest").GetString() != ShellNativeController.ReviewedRuntimeManifest ||
             CurrentProfile(receipt) != review.ScheduledProfile) throw new InvalidDataException("来源安装或方案不一致。");
         ShellServicePackage.VerifyConfiguration(Path.Combine(review.Installation, "Runtime"), review.ScheduledProfile);
@@ -98,7 +99,7 @@ public static class ShellServiceLayout
             .Select(p => new ShellServiceFile(Path.GetRelativePath(destination, p).Replace('\\', '/'), new FileInfo(p).Length, Hash(p))).ToArray();
         var bundle = new ShellServiceBundle(1, "prepared-not-installed", ShellServicePackage.ServiceName,
             receipt.GetProperty("OwnerSid").GetString()!, receipt.GetProperty("Source").Deserialize<ColdUpgradeSource>()!,
-            ShellNativeController.ReviewedRuntimeManifest, ShellServicePackage.ReviewedHostSha256, ShellServicePackage.EngineInclude,
+            ShellNativeController.ReviewedRuntimeManifest, host, ShellServicePackage.EngineInclude,
             files, review.Proposal, new(review.Installation, review.ReceiptSha256));
         // Preserve the exact recovery source schema from the receipt. New profile
         // properties must not rewrite a legacy Source during a layout update.
@@ -106,7 +107,7 @@ public static class ShellServiceLayout
         metadata["Source"] = System.Text.Json.Nodes.JsonNode.Parse(receipt.GetProperty("Source").GetRawText());
         File.WriteAllText(Path.Combine(destination, "service-package.json"), metadata.ToJsonString(Json), new UTF8Encoding(false));
         if (Hash(receiptPath) != review.ReceiptSha256) throw new IOException("准备期间方案被更改，请重新检查。");
-        return ShellServicePackage.Verify(destination);
+        return ShellServicePackage.Verify(destination, host);
     }
     public static async Task<string> StageAsync(ShellServiceLayoutReview review)
     {

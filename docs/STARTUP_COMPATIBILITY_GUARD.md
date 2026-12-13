@@ -4,7 +4,9 @@
 
 ## 启动边界
 
-服务在加载引擎前计算当前 Windows build/UBR、外壳文件、宿主、组件清单和实际方案 INI 的 SHA-256 组合指纹。受保护目录内的 `shell-compatibility.ini` 必须包含 Schema=1、EnhancedShellAccepted=1 和完全匹配的 Fingerprint。缺少验收、环境变化或读取失败时，服务记录具体原因并尝试停用后续自动启动，不加载引擎；停用失败也会记录错误。
+服务在加载引擎前计算当前 Windows build/UBR、外壳文件、宿主、组件清单和实际方案 INI 的 SHA-256 组合指纹。受保护目录内的 `shell-compatibility.ini` 必须包含 Schema=1、EnhancedShellAccepted=1 和完全匹配的 Fingerprint。缺少验收或环境变化时，服务记录具体原因并尝试停用后续自动启动，不加载引擎；停用失败也会记录错误。
+
+0.11.22-preview 对已有受保护验收但当前指纹读取失败的常规启动执行有限重试，仍失败则保留原启动类型，本次不加载。见[开机恢复指南](STARTUP_RECOVERY.md)。
 
 本补丁不会自动生成验收凭据。原生任务栏正常、服务可启动或只读检查通过，都不能代替增强加载后的实际验收。候选提供[单次冷启动试验](COLD_DIAGNOSTIC.md)与[显式验收完成入口](COLD_DIAGNOSTIC_COMPLETION.md)：先进行真实增强冷启动与交互验证，绑定同次开机及证据后才恢复常规自动加载。这两条路径仍需实际安装验收；改变系统外壳文件或方案后需重新验收。
 

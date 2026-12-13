@@ -6,8 +6,8 @@ param(
 )
 # Offline preparation only. The original installation and startup state are read-only.
 $ErrorActionPreference='Stop'
-$oldPin='312445A8EACF90EC793A9B8C4640A2AF53CCA3CAE6C0EA5DE35365F17B1BC4A9'
-$newPin='62EA4A48A3D1F44D09CBD62F2E9FD796B96DEFDBA87AC3346C40BD5696D8EEB3'
+$oldPins=@('62EA4A48A3D1F44D09CBD62F2E9FD796B96DEFDBA87AC3346C40BD5696D8EEB3','312445A8EACF90EC793A9B8C4640A2AF53CCA3CAE6C0EA5DE35365F17B1BC4A9')
+$newPin='59A8888C2BB42391F642CFBD8FD2EEA06CA924934FED6B9A532F066A35E346D9'
 $runtimePin='D6011E31F21E582748DF06A9536A8E5798F7043F3B881845D46ECEE9990F6315'
 function Hash([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash}
 function NoLinks([string]$Path) {
@@ -30,7 +30,7 @@ $receiptPath=Join-Path $Installation 'install-record.json'
 NoLinks $receiptPath
 $receiptHash=Hash $receiptPath
 $receipt=Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if($receipt.HostSha256 -ne $oldPin -or (Hash (Join-Path $Installation 'ClassicDeskShell.exe')) -ne $oldPin -or
+if($receipt.HostSha256 -notin $oldPins -or (Hash (Join-Path $Installation 'ClassicDeskShell.exe')) -ne $receipt.HostSha256 -or
    (Hash $NewHost) -ne $newPin -or $receipt.RuntimeManifest -ne $runtimePin){throw 'Unreviewed host/runtime migration'}
 if($receipt.OwnerSid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value){throw 'Installation owner differs'}
 $profile=if($receipt.TargetProfile){$receipt.TargetProfile}else{$receipt.Source.AppliedProfile}

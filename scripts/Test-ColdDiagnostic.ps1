@@ -21,6 +21,11 @@ try {
     if($LASTEXITCODE -ne 0){throw 'IO test build failed'}
     & $io (Join-Path $output 'fixture') | Tee-Object -FilePath (Join-Path $output 'io.log')
     if($LASTEXITCODE -ne 0){throw 'IO tests failed'}
+    $fingerprint=Join-Path $output 'shell-fingerprint-tests.exe'
+    & $compiler -target i686-w64-mingw32 -std=c++23 -O2 -static -municode (Join-Path $repo 'native/shell-fingerprint-tests.cpp') -ladvapi32 -lbcrypt -o $fingerprint
+    if($LASTEXITCODE -ne 0){throw 'Fingerprint test build failed'}
+    & $fingerprint (Join-Path $output 'fingerprint-fixture') | Tee-Object -FilePath (Join-Path $output 'fingerprint.log')
+    if($LASTEXITCODE -ne 0){throw 'Fingerprint tests failed'}
     & (Join-Path $output 'ClassicDeskShell.exe') --inspect-cold-diagnostic | Tee-Object -FilePath (Join-Path $output 'boot-inspection.json')
     if($LASTEXITCODE -ne 0){throw 'Read-only cold diagnostic inspection failed'}
     $tokens=$null;$errors=$null

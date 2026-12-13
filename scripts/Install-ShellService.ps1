@@ -16,8 +16,9 @@ $env:PSModulePath=$PSHOME+'\Modules'
 $ErrorActionPreference='Stop'
 if($ValidateOnly -and $Action -ne 'StageHost'){throw 'ValidateOnly applies only to StageHost'}
 $serviceName='ClassicDeskShell'
-$expectedHost='62EA4A48A3D1F44D09CBD62F2E9FD796B96DEFDBA87AC3346C40BD5696D8EEB3'
-$nextBootUpgradeSourceHost='312445A8EACF90EC793A9B8C4640A2AF53CCA3CAE6C0EA5DE35365F17B1BC4A9'
+$expectedHost='59A8888C2BB42391F642CFBD8FD2EEA06CA924934FED6B9A532F066A35E346D9'
+$previousLayoutHost='62EA4A48A3D1F44D09CBD62F2E9FD796B96DEFDBA87AC3346C40BD5696D8EEB3'
+$upgradeSources=@($previousLayoutHost,'312445A8EACF90EC793A9B8C4640A2AF53CCA3CAE6C0EA5DE35365F17B1BC4A9')
 $previousGuardHost='637A6A3617B268AD8CF1EEED69838CC8609880623958778EC03D19E2BC7892A2'
 $expectedRuntime='D6011E31F21E582748DF06A9536A8E5798F7043F3B881845D46ECEE9990F6315'
 $startupRepairHost='D08EE9E4B2D9E3F92A704FEEE20E63BAC57DEAAEE6E2A6FB3351427C46BA9650'
@@ -85,6 +86,8 @@ function Read-Bundle([string]$Root) {
     if($ExpectedBundleHash -notmatch '^[0-9A-Fa-f]{64}$' -or (Get-FileHash -LiteralPath $metadata).Hash -ne $ExpectedBundleHash) {throw 'Bundle changed since the read-only review'}
     if((Get-Item -LiteralPath $metadata).Length -gt 2MB) {throw 'Oversized bundle manifest'}
     $plan=Get-Content -LiteralPath $metadata -Encoding UTF8 -Raw | ConvertFrom-Json
+    # A layout change must keep the installed host, including the previous preview.
+    if($Action -eq 'StageLayout' -and $plan.HostSha256 -eq $previousLayoutHost){$expectedHost=$previousLayoutHost}
     if($plan.SchemaVersion -ne 1 -or $plan.State -ne 'prepared-not-installed' -or $plan.ServiceName -ne $serviceName -or $plan.HostSha256 -ne $expectedHost -or $plan.RuntimeManifest -ne $expectedRuntime -or $plan.EngineInclude -ne $expectedScope) {throw 'Unreviewed service bundle'}
     if($plan.Files.Count -lt 25 -or $plan.Files.Count -gt 512) {throw 'Invalid file count'}
     $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -114,6 +117,7 @@ function Read-Bundle([string]$Root) {
 function Assert-LayoutSource($Plan) {
     if(-not $Plan.LayoutSource -or -not $Plan.TargetProfile){throw 'Layout update requires source and target profile'}
     $previous=Read-OwnedInstall $Plan.LayoutSource.Installation
+    if($Action -eq 'StageLayout' -and $Plan.HostSha256 -ne $previous.HostSha256){throw 'Layout change cannot replace host'}
     $receiptPath=Join-Path $Plan.LayoutSource.Installation 'install-record.json'
     if((Get-FileHash -LiteralPath $receiptPath).Hash -ne $Plan.LayoutSource.ReceiptSha256){throw 'Scheduled layout changed; review again'}
     if($previous.RuntimeManifest -ne $expectedRuntime -or $previous.OwnerSid -ne $Plan.OwnerSid -or
@@ -133,7 +137,7 @@ function Assert-LayoutSource($Plan) {
         if((Get-FileHash -LiteralPath $oldFile).Hash -ne $original[0].Sha256){throw 'Installed fixed file changed'}
         if($Action -eq 'StageHost') {
             if($item.Path -eq 'ClassicDeskShell.exe') {
-                if($original[0].Sha256 -ne $nextBootUpgradeSourceHost -or $item.Sha256 -ne $expectedHost){throw 'Unreviewed host upgrade'}
+                if($original[0].Sha256 -notin $upgradeSources -or $original[0].Sha256 -ne $previous.HostSha256 -or $item.Sha256 -ne $expectedHost){throw 'Unreviewed host upgrade'}
             } elseif($item.Sha256 -ne $original[0].Sha256 -or $item.Bytes -ne $original[0].Bytes){throw 'Host update changed saved configuration or runtime'}
         } elseif($item.Path -match '^Runtime/AppData/Engine/Mods/[^/]+\.ini$') {
             # Preserve code selection, process scope and all execution-policy headers.
@@ -195,11 +199,13 @@ function Read-OwnedInstall([string]$Root,[bool]$Previous=$false) {
     $receipt=Get-Content -LiteralPath $receiptPath -Encoding UTF8 -Raw | ConvertFrom-Json
     $image='"'+(Join-Path $Root 'ClassicDeskShell.exe')+'" --service'
     $hostPin=if($Previous){'1ABC2CF83F340CE243313294EFD7443B9F33A484F3BEB2A37823CC3886C73545'}else{$expectedHost}
+    if(-not $Previous -and $Action -in @('StageLayout','StartCurrentSession','EnableNextBoot','RemoveStopped') -and
+       $receipt.HostSha256 -eq $previousLayoutHost -and $receipt.RuntimeManifest -eq $expectedRuntime){$hostPin=$previousLayoutHost}
     # Read-only diagnostics and the independent recovery action recognize the
     # pinned startup repair. Old layout staging must still reject newer code.
     if(-not $Previous -and $Action -in @('Inspect','DisableNextBoot') -and
-       $receipt.HostSha256 -in @($startupRepairHost,$previousGuardHost,$nextBootUpgradeSourceHost) -and $receipt.RuntimeManifest -eq $expectedRuntime) {$hostPin=$receipt.HostSha256}
-    if(-not $Previous -and $Action -eq 'StageHost' -and $receipt.HostSha256 -eq $nextBootUpgradeSourceHost -and $receipt.RuntimeManifest -eq $expectedRuntime){$hostPin=$receipt.HostSha256}
+       $receipt.HostSha256 -in (@($startupRepairHost,$previousGuardHost)+$upgradeSources) -and $receipt.RuntimeManifest -eq $expectedRuntime) {$hostPin=$receipt.HostSha256}
+    if(-not $Previous -and $Action -eq 'StageHost' -and $receipt.HostSha256 -in $upgradeSources -and $receipt.RuntimeManifest -eq $expectedRuntime){$hostPin=$receipt.HostSha256}
     if($receipt.SchemaVersion -ne 1 -or $receipt.ServiceName -ne $serviceName -or $receipt.ImagePath -ne $image -or $receipt.HostSha256 -ne $hostPin) {throw 'Installation ownership mismatch'}
     $key=Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\'+$serviceName)
     if($key.ImagePath -ne $image -or $key.ObjectName -ne 'LocalSystem') {throw 'Service identity changed; no action taken'}
@@ -423,6 +429,7 @@ if($Action -in @('Validate','InstallDisabled','StageUpdate','StageLayout','Stage
     $Bundle=[IO.Path]::GetFullPath($Bundle).TrimEnd('\')
     $plan=Read-Bundle $Bundle
     Assert-SourceCurrent $plan
+    if($Action -eq 'StageLayout'){$expectedHost=$plan.HostSha256}
     if($Action -eq 'StageHost' -and $ValidateOnly) {
         [pscustomobject]@{Verified=$true;Migration='host-only';ServiceCreated=$false;EngineStarted=$false;StartupChanged=$false};return
     }

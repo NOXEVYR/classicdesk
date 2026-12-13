@@ -39,7 +39,13 @@ int wmain(int argc,wchar_t** argv) {
     const auto locked=root/L"Runtime/AppData/Engine/Mods/0.ini";
     HANDLE lock=CreateFileW(locked.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     assert(lock!=INVALID_HANDLE_VALUE);
-    assert(ClassicDeskService::ShellFingerprint(root.wstring()).empty());CloseHandle(lock);
+    unsigned attempts=0;
+    auto decision=ClassicDeskService::CheckNormalBoot([&]{
+        ++attempts;
+        return ClassicDeskService::CompatibilityDecision(true,1,true,original,
+            ClassicDeskService::ShellFingerprint(root.wstring()));
+    },[&](unsigned ms){assert(ms==250 && attempts==1);CloseHandle(lock);});
+    assert(attempts==2 && std::wstring(decision)==L"compatible");
     assert(original==ClassicDeskService::ShellFingerprint(root.wstring()));
     std::filesystem::remove(locked);
     assert(ClassicDeskService::ShellFingerprint(root.wstring()).empty());

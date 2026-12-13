@@ -36,7 +36,7 @@ public static class ShellServiceStatus
     }
     static string? ReadStartupProtection(string image, uint serviceState)
     {
-        if (serviceState == 4) return null;
+        if (serviceState != 1) return null; // Only a stopped service has a final failure reason.
         var match = System.Text.RegularExpressions.Regex.Match(image, "^\"([^\"]+\\\\ClassicDeskShell\\.exe)\" --service$");
         if (!match.Success) return null;
         var root = Path.GetDirectoryName(Path.GetFullPath(match.Groups[1].Value))!;
@@ -49,7 +49,10 @@ public static class ShellServiceStatus
         using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var text = reader.ReadToEnd();
         var state = text.Split('\n').Select(x => x.Trim()).FirstOrDefault(x => x.StartsWith("State=", StringComparison.Ordinal));
-        return state is "State=compatibility-unverified" or "State=compatibility-changed" or "State=compatibility-unavailable" or "State=cold-diagnostic-expired" ? state[6..] : null;
+        return state is "State=running-unverified" or "State=running-current-session-unverified" or
+            "State=running-cold-diagnostic-unverified" or "State=session-ended" or "State=runtime-scan-failed" or "State=shell-crash-loop" or "State=crash-monitor-lost" or
+            "State=crash-monitor-unavailable" or "State=engine-conflict" or "State=verification-failed" or
+            "State=failed" or "State=compatibility-unverified" or "State=compatibility-changed" or "State=compatibility-unavailable" or "State=cold-diagnostic-expired" ? state[6..] : null;
     }
     static bool PendingUpdate(string image)
     {

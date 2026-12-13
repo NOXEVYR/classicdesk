@@ -22,6 +22,21 @@ static class Program
             var value = new ShellServiceObservation(true, 4, 1, "fixture", StartupProtection: "cold-diagnostic-expired").Review();
             Check(value.Title.Contains("已过期") && value.Detail.Contains("不是本次增强崩溃"));
         });
+        Test("runtime failure is separate from next boot policy", () => {
+            foreach (var (state, title) in new[] { ("runtime-scan-failed", "运行中停止"), ("shell-crash-loop", "连续外壳崩溃"),
+                ("crash-monitor-lost", "崩溃监测"), ("compatibility-unavailable", "读取完整配置"), ("engine-conflict", "另一个增强引擎") })
+            {
+                var stopped = new ShellServiceObservation(true, 2, 1, "fixture", StartupProtection: state);
+                Check(stopped.Review().Title.Contains(title) && stopped.Review().Detail.Contains("仍设为自动启动"));
+                Check((stopped with { StartMode = 4 }).Review().Detail.Contains("自动启动已停用"));
+            }
+        });
+        Test("unknown service state cannot imply recovery or automatic startup", () => {
+            Check(new ShellServiceObservation(true, 2, 0, "fixture").Review().Title.Contains("尚未确认"));
+            Check(new ShellServiceObservation(true, 3, 4, "fixture").Review().Title.Contains("尚未确认"));
+            Check(new ShellServiceObservation(true, 2, 1, "fixture", StartupProtection: "running-unverified").Review().Title.Contains("上次记录"));
+            Check(new ShellServiceObservation(true, 4, 1, "fixture", StartupProtection: "session-ended").Review().Title.Contains("临时增强已结束"));
+        });
         Test("construction does not inspect or write", () => { var host = new Fake(); var panel = new ShellServicePanel(new(), host); Check(host.Reads == 0 && host.Writes == 0 && !panel.ApplyAvailable); panel.Close(); });
         Test("matching profile cannot stage", () => { var host = new Fake { Same = true }; var panel = new ShellServicePanel(new(), host); panel.RefreshAsync().GetAwaiter().GetResult(); panel.ApplyAsync().GetAwaiter().GetResult(); Check(!panel.ApplyAvailable && host.Writes == 0); panel.Close(); });
         Test("review enables update only after success", () => { var host = new Fake(); var panel = new ShellServicePanel(new(), host); panel.RefreshAsync().GetAwaiter().GetResult(); Check(panel.ApplyAvailable && host.Writes == 0); panel.Close(); });

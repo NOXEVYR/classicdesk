@@ -5,8 +5,8 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.11.21-preview</Version>
-    <InformationalVersion>0.11.21-preview+startupguard.3-session</InformationalVersion>
+    <Version>0.11.22-preview</Version>
+    <InformationalVersion>0.11.22-preview+startupguard.4-recovery</InformationalVersion>
     <AssemblyName>ClassicDesk</AssemblyName>
     <StartupObject>ClassicDesk.ShellProgram</StartupObject>
     <ApplicationIcon>Assets/ClassicDesk.ico</ApplicationIcon>

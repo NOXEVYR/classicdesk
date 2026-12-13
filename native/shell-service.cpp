@@ -32,6 +32,8 @@ HANDLE stopEvent;
 std::wstring root;
 std::atomic<DWORD> checkpoint{0};
 std::atomic<bool> crashTrip{false};
+std::atomic<bool> monitorLost{false};
+unsigned fingerprintAttempts=0,scanFailures=0;
 SRWLOCK crashLock=SRWLOCK_INIT;
 ClassicDeskService::CrashWindow crashes;
 ClassicDeskService::ServiceRuntimeMetadata runtimeMetadata;
@@ -200,6 +202,10 @@ void WriteState(const wchar_t* state,DWORD error=0) {
     WritePrivateProfileStringW(L"Service",L"SessionId",number,file.c_str());
     std::swprintf(number,ARRAYSIZE(number),L"%lu",runtimeMetadata.ExplorerPid());
     WritePrivateProfileStringW(L"Service",L"ExplorerPid",number,file.c_str());
+    std::swprintf(number,ARRAYSIZE(number),L"%u",fingerprintAttempts);
+    WritePrivateProfileStringW(L"Service",L"FingerprintAttempts",number,file.c_str());
+    std::swprintf(number,ARRAYSIZE(number),L"%u",scanFailures);
+    WritePrivateProfileStringW(L"Service",L"ScanFailures",number,file.c_str());
 }
 void RecordFailure(ClassicDeskService::StartupTrace& trace,DWORD error) {
     if(!trace.HasFailure())trace.Record(ClassicDeskService::StartupStage::Failure,
@@ -307,7 +313,7 @@ DWORD WINAPI OnCrash(EVT_SUBSCRIBE_NOTIFY_ACTION action,PVOID,EVT_HANDLE) {
         auto now=GetTickCount64();AcquireSRWLockExclusive(&crashLock);
         bool repeated=crashes.Add(now);ReleaseSRWLockExclusive(&crashLock);
         if(!repeated)return 0;
-    }
+    } else monitorLost=true;
     // A lost subscription cannot establish that restarting Explorer is safe.
     crashTrip=true;if(stopEvent)SetEvent(stopEvent);return 0;
 }
@@ -615,7 +621,7 @@ struct Engine {
                 scanned?ClassicDeskService::StartupOutcome::Succeeded:ClassicDeskService::StartupOutcome::Failed,
                 ended,error);
         }
-        if(!scanned)RecordFailure(trace,ERROR_GEN_FAILURE);
+        if(!scanned && initial)RecordFailure(trace,ERROR_GEN_FAILURE);
         return scanned;
     }
     void End(void* value){
@@ -710,7 +716,9 @@ void WINAPI ServiceMain(DWORD argc,LPWSTR* argv) {
         }
     } else {
         trace.Begin(ClassicDeskService::StartupStage::Compatibility,GetTickCount64());
-        const auto compatibility=Compatibility(fingerprint);
+        const auto compatibility=ClassicDeskService::CheckNormalBoot(
+            [&]{++fingerprintAttempts;return Compatibility(fingerprint);},
+            [](unsigned ms){Report(SERVICE_START_PENDING);Sleep(ms);});
         const auto compatibilityEnded=GetTickCount64();
         const bool compatible=std::wstring(compatibility)==L"compatible";
         trace.Complete(ClassicDeskService::StartupStage::Compatibility,
@@ -723,10 +731,13 @@ void WINAPI ServiceMain(DWORD argc,LPWSTR* argv) {
             // and an installer invocation do not grant this acceptance.
             RecordFailure(trace,ERROR_REVISION_MISMATCH);
             WriteState(compatibility,ERROR_REVISION_MISMATCH);
-            DWORD disableError=DisableNextBoot();wchar_t number[32]{};
-            std::swprintf(number,ARRAYSIZE(number),L"%lu",disableError);
+            // Never re-enable anything. Leave SCM configuration untouched on
+            // exhausted read errors with an otherwise valid protected receipt.
+            const bool disable=ClassicDeskService::DisableAfterRejection(compatibility);
+            wchar_t number[32]{};
+            if(disable)std::swprintf(number,ARRAYSIZE(number),L"%lu",DisableNextBoot());
             const auto stateFile=root+L"\\service-state.ini";
-            if(ProtectedChain(stateFile))WritePrivateProfileStringW(L"Service",L"AutoDisableError",number,stateFile.c_str());
+            if(ProtectedChain(stateFile))WritePrivateProfileStringW(L"Service",L"AutoDisableError",disable?number:nullptr,stateFile.c_str());
             Report(SERVICE_STOPPED,ERROR_REVISION_MISMATCH);return;
         }
     }
@@ -740,10 +751,20 @@ void WINAPI ServiceMain(DWORD argc,LPWSTR* argv) {
     DWORD error=0,cleanupError=0;
     bool shellEnded=false;
     bool enteredRunning=false;
+    const wchar_t* failureState=L"failed";
+    bool guardHandled=false;
+    auto handleTrip=[&] {
+        if(!crashTrip || guardHandled)return;
+        guardHandled=true;
+        const DWORD disableError=DisableNextBoot();
+        failureState=monitorLost?L"crash-monitor-lost":L"shell-crash-loop";
+        error=disableError?disableError:ERROR_PROCESS_ABORTED;
+        RecordFailure(trace,error);
+    };
     ULONGLONG runningSince=0;
     {
         Engine api(trace,runtimeMetadata,cleanupError);
-        if(crashTrip){DisableNextBoot();error=ERROR_PROCESS_ABORTED;trace.Record(ClassicDeskService::StartupStage::EngineLoad,ClassicDeskService::StartupOutcome::Skipped,GetTickCount64());RecordFailure(trace,error);}
+        if(crashTrip){error=ERROR_PROCESS_ABORTED;trace.Record(ClassicDeskService::StartupStage::EngineLoad,ClassicDeskService::StartupOutcome::Skipped,GetTickCount64());RecordFailure(trace,error);}
         else if(coldDiagnostic && !traceFile.Ready()){error=ERROR_WRITE_FAULT;WriteState(L"cold-diagnostic-trace-unavailable",error);RecordFailure(trace,error);}
         else if(coldDiagnostic && !NoShellProcesses()){error=ERROR_ALREADY_EXISTS;WriteState(L"cold-diagnostic-shell-already-present",error);RecordFailure(trace,error);}
         else if(sessionOnly && WaitForSingleObject(shellProcess.value,0)!=WAIT_TIMEOUT){error=ERROR_PROCESS_ABORTED;trace.Record(ClassicDeskService::StartupStage::EngineLoad,ClassicDeskService::StartupOutcome::Skipped,GetTickCount64());RecordFailure(trace,error);}
@@ -752,7 +773,7 @@ void WINAPI ServiceMain(DWORD argc,LPWSTR* argv) {
         else if(sessionOnly && WaitForSingleObject(shellProcess.value,0)!=WAIT_TIMEOUT){error=ERROR_PROCESS_ABORTED;trace.Record(ClassicDeskService::StartupStage::GlobalHookSessionStart,ClassicDeskService::StartupOutcome::Skipped,GetTickCount64());RecordFailure(trace,error);}
         else {
             ClassicDeskService::Session session(api);
-            if(sessionOnly && WaitForSingleObject(shellProcess.value,0)!=WAIT_TIMEOUT){error=ERROR_PROCESS_ABORTED;trace.Record(ClassicDeskService::StartupStage::GlobalHookSessionStart,ClassicDeskService::StartupOutcome::Skipped,GetTickCount64());RecordFailure(trace,error);}
+            if(crashTrip || (sessionOnly && WaitForSingleObject(shellProcess.value,0)!=WAIT_TIMEOUT)){error=ERROR_PROCESS_ABORTED;trace.Record(ClassicDeskService::StartupStage::GlobalHookSessionStart,ClassicDeskService::StartupOutcome::Skipped,GetTickCount64());RecordFailure(trace,error);}
             else if(!session.Start()){error=ERROR_DLL_INIT_FAILED;RecordFailure(trace,error);}
             else {
                 const DWORD shellWait=sessionOnly?WaitForSingleObject(shellProcess.value,0):WAIT_TIMEOUT;
@@ -764,15 +785,23 @@ void WINAPI ServiceMain(DWORD argc,LPWSTR* argv) {
                     WriteState(sessionOnly?L"running-current-session-unverified":coldDiagnostic?L"running-cold-diagnostic-unverified":L"running-unverified");Report(SERVICE_RUNNING);
                     // A session-only launch follows the exact Explorer process that
                     // was reviewed; its exit ends the engine session immediately.
+                    ClassicDeskService::ScanBudget budget;
                     for(;;) {
                         HANDLE waits[]={stopEvent,shellProcess.value};
                         const DWORD wait=WaitForMultipleObjects(sessionOnly?2:1,waits,FALSE,1000);
                         if(wait==WAIT_OBJECT_0)break;
                         if(sessionOnly && wait==WAIT_OBJECT_0+1){shellEnded=true;break;}
-                        if(wait!=WAIT_TIMEOUT || !session.Scan()){error=ERROR_GEN_FAILURE;RecordFailure(trace,error);break;}
+                        if(wait!=WAIT_TIMEOUT){error=ERROR_GEN_FAILURE;RecordFailure(trace,error);break;}
+                        if(crashTrip || WaitForSingleObject(stopEvent,0)==WAIT_OBJECT_0)break;
+                        const bool scanned=session.Scan();
+                        if(!scanned)++scanFailures;
+                        if(!budget.Continue(scanned,!sessionOnly && !coldDiagnostic)) {
+                            failureState=L"runtime-scan-failed";
+                            error=ERROR_GEN_FAILURE;RecordFailure(trace,error);break;
+                        }
                     }
                 }
-                if(crashTrip){DisableNextBoot();error=ERROR_PROCESS_ABORTED;RecordFailure(trace,error);}
+                handleTrip();
                 if(enteredRunning) {
                     const auto runningEnded=GetTickCount64();
                     trace.Record(ClassicDeskService::StartupStage::Running,ClassicDeskService::StartupOutcome::Stopped,
@@ -783,9 +812,11 @@ void WINAPI ServiceMain(DWORD argc,LPWSTR* argv) {
         }
     }
     EvtClose(crashSubscription);
+    // Cover a trip during engine load, a failed first scan or cleanup as well.
+    handleTrip();
     error=ClassicDeskService::PreservePrimaryError(error,cleanupError);
     if(error)RecordFailure(trace,error);
-    WriteState(error?L"failed":shellEnded?L"session-ended":L"stopped",error);CloseHandle(stopEvent);stopEvent=nullptr;Report(SERVICE_STOPPED,error);
+    WriteState(error?failureState:shellEnded?L"session-ended":L"stopped",error);CloseHandle(stopEvent);stopEvent=nullptr;Report(SERVICE_STOPPED,error);
 }
 }
 int wmain(int argc,wchar_t** argv) {

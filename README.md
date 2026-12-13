@@ -1,10 +1,8 @@
 # ClassicDesk · Windows 桌面布局与外观工具
 
-> **0.11.21-preview · 文件窗口重建与启动可靠性修复**。补齐原版设置面板中的旧窗口重建，保留原目录并核对替代窗口后才关闭目标窗口；改进 Win10 导航栏生命周期和开机验收完成后的持续自动加载。实际验证范围见 [本轮验收](docs/RELIABILITY_ACCEPTANCE.md)。
+> **0.11.22-preview · 开机恢复与运行稳定性**。已验收的常规启动遇到短暂读取失败会重试，运行中单次扫描失败不再导致服务退出。设置页分别说明退出原因和下次启动状态。详见[回退诊断与升级步骤](docs/STARTUP_RECOVERY.md)。
 
-**从 0.11.20 或更早公开版升级时，请下载完整前端 ZIP 并解压到新目录。** 本版增加开机准备/完成脚本，旧版四文件更新协议无法完整交付这些文件，因此本次 Release 不提供四文件在线更新资产。保留原配置和旧目录，不覆盖正在运行的组件。
-
-公开 ZIP 为独立前端，公开源码包含原生布局与服务修复。**前端更新不会替换已安装的第三方增强运行时或服务宿主**；完整增强安装包仍未分发。当前机器已安装并验收的增强可继续运行，升级前端不要求重启 Explorer 或重启电脑。
+**已安装增强的用户请注意**，仅更新前端不会替换服务。请在故障电脑上先运行只读报告。匹配的旧安装可使用[独立宿主升级包](https://github.com/NOXEVYR/classicdesk/releases/download/v0.11.22-preview/ClassicDesk-0.11.22-preview-host-upgrade.zip)，更换宿主后需重新验收。不分发第三方引擎和完整增强环境。新用户可以将前端 ZIP 解压到新目录体验设置和预览。本版不提供旧协议的四文件在线更新。
 
 设置页上方的桌面示意随草稿立即变化，“放大预览”进入方案页的大图。编辑小图标、开始/搜索定位、最大化不透明和 Ctrl 菜单参数时，自动切到对应场景；也可以用图上方的状态菜单自行切换。自己的方案有名称、缩略图和预览按钮；复制、重命名、更新与归档在各自卡片的“更多”菜单中。
 
@@ -12,7 +10,7 @@
 
 此前 **0.11.16-preview** 的全靠左布局、独立原生自动隐藏及 Windows 任务栏合并/文字标签设置入口保留。详见 [功能说明](docs/LOCAL_TASKBAR_FEATURES.md) 与 [验证记录](VALIDATION.md)。历史包与原验证记录保留；本版按新的源码提交构建，修复范围与发布资产分别记录。
 
-[下载 Windows x64 预览版](https://github.com/NOXEVYR/classicdesk/releases/tag/v0.11.21-preview) · [历史版本](https://github.com/NOXEVYR/classicdesk/releases) · [功能对照](docs/STARTALLBACK_PARITY.md)
+[下载 Windows x64 预览版](https://github.com/NOXEVYR/classicdesk/releases/tag/v0.11.22-preview) · [历史版本](https://github.com/NOXEVYR/classicdesk/releases) · [功能对照](docs/STARTALLBACK_PARITY.md)
 
 ## 已保留的前端功能
 
@@ -59,7 +57,7 @@
 
 ## 下载
 
-[Windows x64 · 0.11.21-preview ZIP](https://github.com/NOXEVYR/classicdesk/releases/download/v0.11.21-preview/ClassicDesk-0.11.21-preview-windows-x64.zip) · [公开源码 ZIP](https://github.com/NOXEVYR/classicdesk/releases/download/v0.11.21-preview/ClassicDesk-0.11.21-preview-source-public.zip) · [SHA-256 校验](https://github.com/NOXEVYR/classicdesk/releases/download/v0.11.21-preview/SHA256SUMS.txt)
+[Windows x64 · 0.11.22-preview ZIP](https://github.com/NOXEVYR/classicdesk/releases/download/v0.11.22-preview/ClassicDesk-0.11.22-preview-windows-x64.zip) · [公开源码 ZIP](https://github.com/NOXEVYR/classicdesk/releases/download/v0.11.22-preview/ClassicDesk-0.11.22-preview-source-public.zip) · [SHA-256 校验](https://github.com/NOXEVYR/classicdesk/releases/download/v0.11.22-preview/SHA256SUMS.txt)
 
 ## 运行
 
@@ -95,7 +93,7 @@
 
 已有 StartAllBack 正在加载、其他增强实例、读取不完整、包/配置修订变化或未完成记录都会阻止冲突操作。不会替用户停用 StartAllBack、绕过激活、重启 Explorer、强停其他进程或安装自启动。安装存在本身不代表冲突，完整检查明确未加载时可以保留原安装。
 
-恢复仅处理本工具确认拥有且没有被外部修改的状态。未知写入/启动/退出结果进入待人工检查；文件锁和修订检查不是操作系统原子 CAS。已验收的 Ribbon、顶部交互、窗口重建与开机结果见本轮验收；多显示器、不同 Windows 构建和长期稳定性不能由本次结果推定。
+恢复仅处理本工具确认拥有且没有被外部修改的状态。未知写入/启动/退出结果进入待人工检查；文件锁和修订检查不是操作系统原子 CAS。已验收的 Ribbon、顶部交互、窗口重建与开机结果见[此前验收记录](docs/RELIABILITY_ACCEPTANCE.md)；多显示器、不同 Windows 构建和长期稳定性不能由本次结果推定。
 
 ## 构建与测试
 

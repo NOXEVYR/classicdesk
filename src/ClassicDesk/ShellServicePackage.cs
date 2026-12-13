@@ -20,7 +20,8 @@ public sealed record ShellServiceBundle(int SchemaVersion, string State, string 
 public static class ShellServicePackage
 {
     public const string ServiceName = "ClassicDeskShell";
-    public const string ReviewedHostSha256 = "62EA4A48A3D1F44D09CBD62F2E9FD796B96DEFDBA87AC3346C40BD5696D8EEB3";
+    public const string ReviewedHostSha256 = "59A8888C2BB42391F642CFBD8FD2EEA06CA924934FED6B9A532F066A35E346D9";
+    internal const string PreviousLayoutHost = "62EA4A48A3D1F44D09CBD62F2E9FD796B96DEFDBA87AC3346C40BD5696D8EEB3";
     public const string EngineInclude = @"%SystemRoot%\System32\winlogon.exe|%SystemRoot%\System32\userinit.exe|%SystemRoot%\explorer.exe|%SystemRoot%\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe";
     static readonly Encoding Ini = new UnicodeEncoding(false, true);
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -86,13 +87,17 @@ public static class ShellServicePackage
         return Verify(destination);
     }
 
-    public static ShellServiceBundle Verify(string folder)
+    public static ShellServiceBundle Verify(string folder) => Verify(folder, ReviewedHostSha256);
+    internal static ShellServiceBundle Verify(string folder, string expectedHost)
     {
+        if (expectedHost is not (ReviewedHostSha256 or PreviousLayoutHost))
+            throw new InvalidDataException("开机宿主版本未经核对。");
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         var bytes = WindowsShellActivationHost.ReadBounded(Path.Combine(folder, "service-package.json"), 2 * 1024 * 1024);
         var bundle = JsonSerializer.Deserialize<ShellServiceBundle>(bytes) ?? throw new InvalidDataException("启动组件清单为空。");
         if (bundle.SchemaVersion != 1 || bundle.State != "prepared-not-installed" || bundle.ServiceName != ServiceName || bundle.RuntimeManifest != ShellNativeController.ReviewedRuntimeManifest ||
-            bundle.HostSha256 != ReviewedHostSha256 || bundle.EngineInclude != EngineInclude || bundle.Files.Count is < 25 or > 512)
+            bundle.HostSha256 != expectedHost || (expectedHost == PreviousLayoutHost && bundle.LayoutSource is null) ||
+            bundle.EngineInclude != EngineInclude || bundle.Files.Count is < 25 or > 512)
             throw new InvalidDataException("启动组件清单与已核对构建不符。");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
@@ -104,7 +109,7 @@ public static class ShellServicePackage
                 throw new InvalidDataException("启动组件文件被修改或重复：" + file.Path);
         }
         var actual = SafeFiles(folder, true).Select(p => Path.GetRelativePath(folder, p).Replace('\\', '/')).Where(p => p != "service-package.json").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (!actual.SetEquals(seen) || Hash(Path.Combine(folder, "ClassicDeskShell.exe")) != ReviewedHostSha256)
+        if (!actual.SetEquals(seen) || Hash(Path.Combine(folder, "ClassicDeskShell.exe")) != expectedHost)
             throw new InvalidDataException("启动组件包含遗漏或额外文件。");
         ShellNativeController.CheckReviewedPackage(Path.Combine(folder, "Runtime"));
         if ((bundle.TargetProfile is null) != (bundle.LayoutSource is null))
